@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Generador de Códigos QR</title>
+  <!-- Pico.css: Framework CSS minimalista Open Source (MIT) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
+  <style>
+    .grid-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2rem;
+      align-items: start;
+    }
+    @media (max-width: 768px) {
+      .grid-layout { grid-template-columns: 1fr; }
+    }
+    .qr-preview {
+      text-align: center;
+      padding: 1.5rem;
+      border: 1px dashed var(--pico-muted-border-color);
+      border-radius: 8px;
+    }
+    .qr-preview canvas {
+      max-width: 280px;
+      width: 100%;
+      height: auto;
+      margin-bottom: 1rem;
+      border-radius: 6px;
+      image-rendering: pixelated;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Generador de Códigos QR</h1>
+      <p>Crea códigos QR para enlaces, texto, redes Wi-Fi o archivos PDF.</p>
+    </header>
+
+    <div class="grid-layout">
+      <!-- Formulario -->
+      <article>
+        <form id="qr-form">
+          <label for="qr-type">Tipo de contenido</label>
+          <select id="qr-type" name="type">
+            <option value="url">Enlace / URL</option>
+            <option value="file">Archivo (PDF, Imagen, TXT)</option>
+            <option value="text">Texto plano</option>
+            <option value="wifi">Red Wi-Fi</option>
+          </select>
+
+          <!-- Campo URL -->
+          <div id="field-url" class="type-field">
+            <label for="url">URL o liga</label>
+            <input type="text" id="url" name="url" placeholder="https://ejemplo.com" />
+          </div>
+
+          <!-- Campo Archivo -->
+          <div id="field-file" class="type-field hidden">
+            <label for="file">Sube tu PDF o documento (máx. 16 MB)</label>
+            <input type="file" id="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.txt" />
+          </div>
+
+          <!-- Campo Texto -->
+          <div id="field-text" class="type-field hidden">
+            <label for="text">Texto</label>
+            <textarea id="text" name="text" rows="3" placeholder="Escribe cualquier texto..."></textarea>
+          </div>
+
+          <!-- Campo Wi-Fi -->
+          <div id="field-wifi" class="type-field hidden">
+            <label for="ssid">Nombre de la red (SSID)</label>
+            <input type="text" id="ssid" name="ssid" placeholder="MiRedWiFi" />
+            <label for="password">Contraseña</label>
+            <input type="password" id="password" name="password" placeholder="Contraseña" />
+            <label for="encryption">Seguridad</label>
+            <select id="encryption" name="encryption">
+              <option value="WPA">WPA/WPA2</option>
+              <option value="WEP">WEP</option>
+              <option value="nopass">Sin contraseña</option>
+            </select>
+          </div>
+
+          <!-- Opciones visuales -->
+          <div class="grid">
+            <div>
+              <label for="fg_color">Color QR</label>
+              <input type="color" id="fg_color" name="fg_color" value="#000000" />
+            </div>
+            <div>
+              <label for="bg_color">Fondo</label>
+              <input type="color" id="bg_color" name="bg_color" value="#ffffff" />
+            </div>
+            <div>
+              <label for="format">Formato</label>
+              <select id="format" name="format">
+                <option value="png">PNG</option>
+                <option value="svg">SVG (Vector)</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" id="submit-btn">Generar Código QR</button>
+          <p id="error-msg" style="color: #d32f2f;"></p>
+        </form>
+      </article>
+
+      <!-- Resultado -->
+      <article class="qr-preview">
+        <h3>Vista previa</h3>
+        <div id="result-container" class="hidden">
+          <canvas id="qr-canvas" width="280" height="280" aria-label="Código QR generado"></canvas>
+          <p><small id="qr-payload-text" style="word-break: break-all;"></small></p>
+          <a id="download-btn" href="#" download="codigo-qr.png" role="button" class="secondary">
+            Descargar QR
+          </a>
+        </div>
+        <p id="placeholder-text">Completa el formulario y presiona "Generar Código QR".</p>
+      </article>
+    </div>
+  </main>
+
+  <script>
+    const typeSelect = document.getElementById("qr-type");
+    const fields = document.querySelectorAll(".type-field");
+    const form = document.getElementById("qr-form");
+    const errorMsg = document.getElementById("error-msg");
+    const resultContainer = document.getElementById("result-container");
+    const placeholderText = document.getElementById("placeholder-text");
+    const qrCanvas = document.getElementById("qr-canvas");
+    const ctx = qrCanvas.getContext("2d");
+    const downloadBtn = document.getElementById("download-btn");
+    const payloadText = document.getElementById("qr-payload-text");
+    let currentAnimId = null;
+
+    function animateQR(matrix, fgColor, bgColor) {
+      if (currentAnimId) {
+        cancelAnimationFrame(currentAnimId);
+      }
+
+      const size = matrix.length;
+      const canvasSize = 280;
+      qrCanvas.width = canvasSize;
+      qrCanvas.height = canvasSize;
+
+      const cellSize = canvasSize / size;
+      const center = (size - 1) / 2;
+      const cells = [];
+
+      // Recopilar cubitos activos y ordenarlos en espiral de afuera hacia adentro
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (matrix[r][c]) {
+            const ringDist = Math.max(Math.abs(r - center), Math.abs(c - center));
+            const angle = Math.atan2(r - center, c - center);
+            cells.push({ r, c, ringDist, angle });
+          }
+        }
+      }
+      cells.sort((a, b) => {
+        if (b.ringDist !== a.ringDist) return b.ringDist - a.ringDist;
+        return a.angle - b.angle;
+      });
+
+      // Duración un poco más lenta, escalada según cantidad de cuadros
+      const totalDuration = Math.min(3500, Math.max(1800, cells.length * 5));
+      const startTime = performance.now();
+
+      function renderFrame(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / totalDuration);
+        const visibleCount = Math.floor(progress * cells.length);
+
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+        ctx.fillStyle = fgColor;
+        for (let i = 0; i < visibleCount; i++) {
+          const { r, c } = cells[i];
+          ctx.fillRect(
+            Math.floor(c * cellSize),
+            Math.floor(r * cellSize),
+            Math.ceil(cellSize),
+            Math.ceil(cellSize)
+          );
+        }
+
+        if (progress < 1) {
+          currentAnimId = requestAnimationFrame(renderFrame);
+        } else {
+          currentAnimId = null;
+        }
+      }
+
+      currentAnimId = requestAnimationFrame(renderFrame);
+    }
+
+    // Cambiar campos visibles según el tipo seleccionado
+    typeSelect.addEventListener("change", () => {
+      fields.forEach(f => f.classList.add("hidden"));
+      document.getElementById(`field-${typeSelect.value}`).classList.remove("hidden");
+      errorMsg.textContent = "";
+    });
+
+    // Enviar formulario vía Fetch
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorMsg.textContent = "";
+
+      const formData = new FormData(form);
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        body: formData
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        errorMsg.textContent = data.error || "Ocurrió un error al generar el QR.";
+        return;
+      }
+
+      downloadBtn.href = data.image_base64;
+      downloadBtn.download = `codigo-qr.${data.format}`;
+      payloadText.textContent = `Contenido: ${data.payload}`;
+
+      placeholderText.classList.add("hidden");
+      resultContainer.classList.remove("hidden");
+
+      animateQR(data.matrix, data.fg_color, data.bg_color);
+    });
+  </script>
+</body>
+</html>
